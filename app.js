@@ -21,14 +21,14 @@
   ];
 
   const DOOR_DEFS = [
-    { id: '1L', side: 'L', y: 102, h: 28, x: 24, tilt: -5 },
-    { id: '1R', side: 'R', y: 102, h: 28, x: 90, tilt: 5 },
-    { id: '2L', side: 'L', y: 248, h: 34, x: 22, tilt: 0 },
-    { id: '2R', side: 'R', y: 248, h: 34, x: 92, tilt: 0 },
-    { id: '3L', side: 'L', y: 462, h: 34, x: 22, tilt: 0 },
-    { id: '3R', side: 'R', y: 462, h: 34, x: 92, tilt: 0 },
-    { id: '4L', side: 'L', y: 588, h: 28, x: 27, tilt: -5 },
-    { id: '4R', side: 'R', y: 588, h: 28, x: 87, tilt: 5 },
+    { id: '1L', side: 'L', y: 85, h: 28, x: 29.7, tilt: 8.2 },
+    { id: '1R', side: 'R', y: 85, h: 28, x: 83.8, tilt: -8.2 },
+    { id: '2L', side: 'L', y: 248, h: 34, x: 23.75, tilt: 0 },
+    { id: '2R', side: 'R', y: 248, h: 34, x: 89.75, tilt: 0 },
+    { id: '3L', side: 'L', y: 462, h: 34, x: 23.75, tilt: 0 },
+    { id: '3R', side: 'R', y: 462, h: 34, x: 89.75, tilt: 0 },
+    { id: '4L', side: 'L', y: 594, h: 28, x: 29.25, tilt: -6.1 },
+    { id: '4R', side: 'R', y: 594, h: 28, x: 84.25, tilt: 6.1 },
   ];
 
   const PAGE_ORDER = ['lights', 'doors', 'temp', 'water', 'smoke', 'seat', 'sysinfo'];
@@ -374,7 +374,7 @@
     return state.lights.mainOn && level === 'Night' ? '#b8d0ff' : '#1b2028';
   }
 
-  function buildFuselageSvg({ mode, showDoorLabels = false, clickableDoors = false }) {
+  function buildFuselageSvg({ mode, showDoorLabels = false }) {
     const vb = showDoorLabels ? '0 0 180 680' : '0 0 120 680';
     const ox = showDoorLabels ? 30 : 0;
 
@@ -402,11 +402,9 @@
         const stroke = isOpen ? '#6b0000' : '#254d00';
         const labelX = d.side === 'L' ? ox + 8 : ox + 112;
         const anchor = d.side === 'L' ? 'end' : 'start';
-        const transform = d.tilt ? ` transform="rotate(${d.tilt} ${ox + d.x + 3} ${d.y + d.h / 2})"` : '';
-        const cls = clickableDoors ? 'door-svg-btn' : '';
-        const attr = clickableDoors ? `data-door="${d.id}" style="cursor:pointer"` : '';
+        const transform = d.tilt ? ` transform="rotate(${d.tilt} ${ox + d.x + 3.25} ${d.y + d.h / 2})"` : '';
         return `
-          <g class="${cls}" ${attr}>
+          <g>
             <rect x="${ox + d.x}" y="${d.y}" width="6.5" height="${d.h}" rx="1" fill="${fill}" stroke="${stroke}" stroke-width="1.2"${transform}/>
             ${showDoorLabels ? `<text x="${labelX}" y="${d.y + d.h / 2 + 4.5}" text-anchor="${anchor}" font-size="13.5" font-weight="600" fill="#ffffff">${d.id}</text>` : ''}
           </g>
@@ -454,21 +452,23 @@
             <stop offset="100%" stop-color="#8d98a7"/>
           </linearGradient>
         </defs>
+        ${mode !== 'doors' ? `
         <!-- 机身外侧微凸舱门翼缘 -->
         <rect x="${ox + 21}" y="255" width="7" height="22" fill="#9ea8b6" stroke="#2c3540" stroke-width="1"/>
         <rect x="${ox + 92}" y="255" width="7" height="22" fill="#9ea8b6" stroke="#2c3540" stroke-width="1"/>
         <rect x="${ox + 21}" y="468" width="7" height="22" fill="#9ea8b6" stroke="#2c3540" stroke-width="1"/>
         <rect x="${ox + 92}" y="468" width="7" height="22" fill="#9ea8b6" stroke="#2c3540" stroke-width="1"/>
+        ` : ''}
 
         <!-- A330 主机身轮廓 -->
         <path d="M ${ox + 60} 8
-                 C ${ox + 71} 20, ${ox + 86} 56, ${ox + 92} 106
+                 C ${ox + 73} 20, ${ox + 87} 74, ${ox + 93} 155
                  L ${ox + 93} 526
-                 C ${ox + 91} 588, ${ox + 86} 636, ${ox + 81} 666
-                 L ${ox + 39} 666
-                 C ${ox + 34} 636, ${ox + 29} 588, ${ox + 27} 526
-                 L ${ox + 28} 106
-                 C ${ox + 34} 56, ${ox + 49} 20, ${ox + 60} 8 Z"
+                 C ${ox + 91} 588, ${ox + 85} 636, ${ox + 79} 666
+                 L ${ox + 41} 666
+                 C ${ox + 35} 636, ${ox + 29} 588, ${ox + 27} 526
+                 L ${ox + 27} 155
+                 C ${ox + 33} 74, ${ox + 47} 20, ${ox + 60} 8 Z"
               fill="url(#fuseGrad-${mode})" stroke="#2a333e" stroke-width="1.8"/>
 
         <!-- 驾驶舱 4 扇青色风挡 -->
@@ -476,7 +476,7 @@
         <path d="M ${ox + 61} 30 L ${ox + 69} 34 L ${ox + 72} 48 L ${ox + 61} 45 Z" fill="#8eedff" stroke="#293440" stroke-width="1.2"/>
         <path d="M ${ox + 49} 36 L ${ox + 46} 51 L ${ox + 41} 57 L ${ox + 44} 42 Z" fill="#77d8ee" stroke="#293440" stroke-width="1.2"/>
         <path d="M ${ox + 71} 36 L ${ox + 76} 42 L ${ox + 79} 57 L ${ox + 74} 51 Z" fill="#77d8ee" stroke="#293440" stroke-width="1.2"/>
-        <line x1="${ox + 34}" y1="74" x2="${ox + 86}" y2="74" stroke="#2d3641" stroke-width="1.5"/>
+        <line x1="${ox + 37}" y1="74" x2="${ox + 83}" y2="74" stroke="#2d3641" stroke-width="1.5"/>
 
         ${overlay}
       </svg>
@@ -683,7 +683,7 @@
   function renderDoorsPage() {
     return `
       <div class="doors-fuselage-wrap">
-        ${buildFuselageSvg({ mode: 'doors', showDoorLabels: true, clickableDoors: true })}
+        ${buildFuselageSvg({ mode: 'doors', showDoorLabels: true })}
       </div>
       <div class="fap-card doors-legend-card">
         <div class="fap-card-header">LEGEND</div>
@@ -843,17 +843,6 @@
         state.lights.rl = state.lights.rl === val ? null : val;
         playTouchBeep();
         logAction(`阅读灯总控 R/L ${val.toUpperCase()}`);
-        render();
-      });
-    });
-
-    // Doors / Slides 点击舱门切换预位状态
-    el.lcdContent.querySelectorAll('[data-door]').forEach((node) => {
-      node.addEventListener('click', () => {
-        const d = node.dataset.door;
-        state.doorsOpen[d] = !state.doorsOpen[d];
-        playTouchBeep();
-        logAction(`舱门 ${d} 状态 → ${state.doorsOpen[d] ? 'DOOR OPEN / 未预位' : 'CLOSED & ARMED'}`);
         render();
       });
     });
