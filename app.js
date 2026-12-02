@@ -52,6 +52,7 @@
     cabinReady: false,
     selectedTempZone: null,
     temps: { ...DEFAULT_TEMPS },
+    actualTemps: { ...DEFAULT_TEMPS },
     lights: {
       mainOn: true,
       aisle: true,
@@ -413,11 +414,11 @@
     } else if (mode === 'temp') {
       const ys = [96, 180, 264, 348, 432, 516];
       overlay = TEMP_ZONES.map((z, idx) => {
-        const val = state.temps[z.id].toFixed(1);
+        const val = state.actualTemps[z.id].toFixed(1);
         const selected = state.page === 'temp' && state.selectedTempZone === z.id;
         return `
           <rect x="${ox + 36}" y="${ys[idx]}" width="48" height="69" fill="#54e0ff" stroke="${selected ? '#79ee00' : '#3a8ea6'}" stroke-width="${selected ? '2.4' : '1'}"/>
-          <text x="${ox + 60}" y="${ys[idx] + 39}" text-anchor="middle" font-size="14" font-weight="500" fill="#132b3a">${val}</text>
+          <text data-fuselage-temp="${z.id}" x="${ox + 60}" y="${ys[idx] + 39}" text-anchor="middle" font-size="14" font-weight="500" fill="#132b3a">${val}</text>
         `;
       }).join('') + `
         <text x="${ox + 60}" y="636" text-anchor="middle" font-size="13.5" fill="#465260">°C</text>
@@ -483,10 +484,73 @@
     `;
   }
 
-  function buildThermometerSvg(val) {
-    // Scale 15°C (bottom y=292) to 31.5°C (top y=46)
-    const tempToY = (t) => 292 - ((t - 15) / 16.5) * 246;
-    const fillTop = tempToY(val);
+  // Scale 15°C (bottom y=292) to 31.5°C (top y=46)
+  const tempToY = (t) => 292 - ((t - 15) / 16.5) * 246;
+  const tempDelayTimers = {};
+  const tempRampTimers = {};
+
+  function syncLiveTempDom(zoneId) {
+    const actual = state.actualTemps[zoneId];
+    const actualTop = tempToY(actual);
+
+    if (state.page === 'temp' && state.selectedTempZone === zoneId) {
+      const blueCol = document.getElementById('thermo-blue-col');
+      if (blueCol) {
+        blueCol.setAttribute('y', actualTop.toFixed(2));
+        blueCol.setAttribute('height', (310 - actualTop).toFixed(2));
+      }
+      const bulbVal = document.getElementById('thermo-bulb-val');
+      if (bulbVal) {
+        bulbVal.textContent = `${actual.toFixed(1)}°C`;
+      }
+    }
+
+    el.lcdContent.querySelectorAll(`[data-fuselage-temp="${zoneId}"]`).forEach((node) => {
+      node.textContent = actual.toFixed(1);
+    });
+  }
+
+  function scheduleActualTempRamp(zoneId) {
+    if (tempDelayTimers[zoneId]) {
+      clearTimeout(tempDelayTimers[zoneId]);
+      delete tempDelayTimers[zoneId];
+    }
+    if (tempRampTimers[zoneId]) {
+      clearInterval(tempRampTimers[zoneId]);
+      delete tempRampTimers[zoneId];
+    }
+
+    const target = state.temps[zoneId];
+    if (Math.abs(state.actualTemps[zoneId] - target) < 0.005) {
+      state.actualTemps[zoneId] = target;
+      syncLiveTempDom(zoneId);
+      return;
+    }
+
+    // 调完温度后先保持 2 秒，再以 0.5°C/s 平滑过渡到目标温度
+    tempDelayTimers[zoneId] = setTimeout(() => {
+      delete tempDelayTimers[zoneId];
+      const stepPerTick = 0.025; // 50ms * 20 = 1s -> 0.5°C/s
+      tempRampTimers[zoneId] = setInterval(() => {
+        const curTarget = state.temps[zoneId];
+        const curActual = state.actualTemps[zoneId];
+        const diff = curTarget - curActual;
+        if (Math.abs(diff) <= stepPerTick) {
+          state.actualTemps[zoneId] = curTarget;
+          syncLiveTempDom(zoneId);
+          clearInterval(tempRampTimers[zoneId]);
+          delete tempRampTimers[zoneId];
+          return;
+        }
+        state.actualTemps[zoneId] = curActual + Math.sign(diff) * stepPerTick;
+        syncLiveTempDom(zoneId);
+      }, 50);
+    }, 2000);
+  }
+
+  function buildThermometerSvg(selectedVal, actualVal) {
+    const selectedY = tempToY(selectedVal);
+    const actualTop = tempToY(actualVal);
     const cockpitY = tempToY(24.0);
     const ticks = [30, 28, 26, 24, 22, 20, 18, 16];
 
@@ -525,16 +589,16 @@
         <rect x="115" y="${tempToY(27.0)}" width="14" height="${tempToY(21.0) - tempToY(27.0)}" fill="#cdeef8" stroke="#5b788a" stroke-width="1"/>
         <line x1="115" y1="${cockpitY}" x2="129" y2="${cockpitY}" stroke="#20303d" stroke-width="2"/>
 
-        <!-- 目标温度绿色三角游标 -->
-        <polygon points="122,${fillTop} 135,${fillTop - 9} 135,${fillTop + 9}" fill="#77e800" stroke="#224a00" stroke-width="1.2"/>
+        <!-- 目标温度绿色三角游标（随调节实时移动） -->
+        <polygon points="122,${selectedY} 135,${selectedY - 9} 135,${selectedY + 9}" fill="#77e800" stroke="#224a00" stroke-width="1.2"/>
 
         <!-- 玻璃温度计管体 -->
         <rect x="90" y="26" width="18" height="282" rx="9" fill="url(#glassTube)" stroke="#4c5664" stroke-width="1.4"/>
-        <!-- 蓝色液柱 -->
-        <rect x="92" y="${fillTop}" width="14" height="${310 - fillTop}" fill="url(#blueCol)"/>
+        <!-- 蓝色液柱（客舱实际温度，调完 2 秒后平滑变化） -->
+        <rect id="thermo-blue-col" x="92" y="${actualTop.toFixed(2)}" width="14" height="${(310 - actualTop).toFixed(2)}" fill="url(#blueCol)"/>
         <!-- 底部蓝色球泡 -->
         <circle cx="99" cy="334" r="32" fill="url(#blueBulb)" stroke="#9fb4d4" stroke-width="2"/>
-        <text x="99" y="339" text-anchor="middle" font-size="15.5" font-weight="700" fill="#ffffff">${val.toFixed(1)}°C</text>
+        <text id="thermo-bulb-val" x="99" y="339" text-anchor="middle" font-size="15.5" font-weight="700" fill="#ffffff">${actualVal.toFixed(1)}°C</text>
       </svg>
     `;
   }
@@ -702,7 +766,8 @@
   function renderTempPage() {
     const sel = state.selectedTempZone;
     const zoneObj = sel ? TEMP_ZONES.find((z) => z.id === sel) : null;
-    const val = sel ? state.temps[sel] : 25.5;
+    const selectedVal = sel ? state.temps[sel] : 25.5;
+    const actualVal = sel ? state.actualTemps[sel] : 25.5;
 
     return `
       <div class="temp-area-title">AREA SELECT</div>
@@ -722,10 +787,10 @@
         <div class="fap-card temp-thermo-card">
           <div class="thermo-zone-title">${zoneObj.title}</div>
           <div class="thermo-body">
-            <div class="thermo-svg-col">${buildThermometerSvg(val)}</div>
+            <div class="thermo-svg-col">${buildThermometerSvg(selectedVal, actualVal)}</div>
             <div class="thermo-ctrl-col">
               <div class="thermo-ctrl-label">SELECTED<br/>TEMPERATURE</div>
-              <div class="thermo-readout">${val.toFixed(1)}°C</div>
+              <div class="thermo-readout">${selectedVal.toFixed(1)}°C</div>
               <button class="fap-btn thermo-step-btn" data-temp-step="0.5" type="button">▲</button>
               <button class="fap-btn thermo-step-btn" data-temp-step="-0.5" type="button">▼</button>
             </div>
@@ -863,6 +928,7 @@
         const delta = parseFloat(btn.dataset.tempStep);
         const next = Math.max(18.0, Math.min(30.0, Math.round((state.temps[id] + delta) * 2) / 2));
         state.temps[id] = next;
+        scheduleActualTempRamp(id);
         playTouchBeep();
         logAction(`调节 ${id} 目标温度 → ${next.toFixed(1)}°C`);
         render();
@@ -871,7 +937,10 @@
     const resetBtn = document.getElementById('btn-temp-reset');
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
-        TEMP_ZONES.forEach((z) => (state.temps[z.id] = 24.0));
+        TEMP_ZONES.forEach((z) => {
+          state.temps[z.id] = 24.0;
+          scheduleActualTempRamp(z.id);
+        });
         playTouchBeep();
         logAction('温度 Reset → 全客舱恢复驾驶舱设定 24.0°C');
         render();
