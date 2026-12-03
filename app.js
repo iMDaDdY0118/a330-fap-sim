@@ -57,7 +57,7 @@
       mainOn: true,
       aisle: true,
       wdo: true,
-      rl: null, // 'on' | 'off' | null
+      rlOn: false,
       entry1: 'BRT',
       entry2: 'DIM 1',
       entry4: 'DIM 1',
@@ -79,12 +79,16 @@
       wasteLPct: 8,
       wasteRPct: 8,
       preSelectPct: 100,
-      preSelectActive: false,
     },
     seat: {
       paxCall: false,
       readingLight: false,
       chimeInhibit: false,
+    },
+    momentary: {
+      waterPreSelect: false,
+      rlOff: false,
+      callReset: false,
     },
     sysInfoTab: 'cids',
     hardkeys: {
@@ -359,20 +363,48 @@
     }, ms);
   }
 
+  const MOMENTARY_FLASH_MS = 220;
+  const momentaryTimers = {};
+
+  function clearMomentaryFlash(key) {
+    if (momentaryTimers[key]) {
+      clearTimeout(momentaryTimers[key]);
+      delete momentaryTimers[key];
+    }
+    state.momentary[key] = false;
+    const btn = el.lcdContent.querySelector(`[data-momentary="${key}"]`);
+    if (btn) btn.classList.remove('active-green');
+  }
+
+  function triggerMomentaryFlash(key, ms = MOMENTARY_FLASH_MS) {
+    if (momentaryTimers[key]) {
+      clearTimeout(momentaryTimers[key]);
+    }
+    state.momentary[key] = true;
+    const btn = el.lcdContent.querySelector(`[data-momentary="${key}"]`);
+    if (btn) btn.classList.add('active-green');
+    momentaryTimers[key] = setTimeout(() => {
+      delete momentaryTimers[key];
+      state.momentary[key] = false;
+      const curBtn = el.lcdContent.querySelector(`[data-momentary="${key}"]`);
+      if (curBtn) curBtn.classList.remove('active-green');
+    }, ms);
+  }
+
   // ==================== SVG 矢量图形生成器（1:1 复刻 A330 机身/温度计/水箱） ====================
   function lightColor(level) {
-    if (!state.lights.mainOn) return '#7c8694';
+    if (!state.lights.mainOn || !level) return '#6c7582';
     switch (level) {
-      case 'BRT': return '#f4ee00';
-      case 'DIM 1': return '#e6de00';
-      case 'DIM 2': return '#9ea022';
-      case 'Night': return '#223b6b';
-      default: return '#e6de00';
+      case 'BRT': return '#fff619';
+      case 'DIM 1': return '#dfd608';
+      case 'DIM 2': return '#b3ac28';
+      case 'Night': return '#8a842e';
+      default: return '#6c7582';
     }
   }
 
-  function lightTextColor(level) {
-    return state.lights.mainOn && level === 'Night' ? '#b8d0ff' : '#1b2028';
+  function lightTextColor() {
+    return '#1b2028';
   }
 
   function buildFuselageSvg({ mode, showDoorLabels = false }) {
@@ -657,7 +689,7 @@
         ${drawRuler(290, true)}
 
         <!-- 绿色 Pre-Select 游标 -->
-        <polygon points="292,${preY} 280,${preY - 7} 280,${preY + 7}" fill="#77e800" stroke="#1e4400" stroke-width="1.2"/>
+        <polygon id="water-preselect-arrow" points="297,${preY} 284,${preY - 6} 284,${preY + 6}" fill="#77e800" stroke="#1e4400" stroke-width="1.2"/>
 
         <rect x="298" y="50" width="136" height="182" fill="url(#cylGlass)" stroke="#a8b4c4" stroke-width="1.4"/>
         <ellipse cx="366" cy="50" rx="68" ry="8" fill="#dbe3ec" stroke="#b2becd"/>
@@ -701,8 +733,8 @@
         <button class="fap-btn lights-top-btn ${state.lights.mainOn ? 'active-green' : ''}" style="left:0%" data-light-toggle="mainOn" type="button"><span>Main</span><span>On/Off</span></button>
         <button class="fap-btn lights-top-btn ${state.lights.aisle ? 'active-green' : ''}" style="left:22.4%" data-light-toggle="aisle" type="button">AISLE</button>
         <button class="fap-btn lights-top-btn ${state.lights.wdo ? 'active-green' : ''}" style="left:33.8%" data-light-toggle="wdo" type="button">WDO</button>
-        <button class="fap-btn lights-top-btn ${state.lights.rl === 'on' ? 'active-green' : ''}" style="left:77.2%" data-light-rl="on" type="button"><span>R/L</span><span>On</span></button>
-        <button class="fap-btn lights-top-btn ${state.lights.rl === 'off' ? 'active-green' : ''}" style="left:88.6%" data-light-rl="off" type="button"><span>R/L</span><span>Off</span></button>
+        <button class="fap-btn lights-top-btn ${state.lights.rlOn ? 'active-green' : ''}" style="left:77.2%" data-light-rl="on" type="button"><span>R/L</span><span>On</span></button>
+        <button class="fap-btn lights-top-btn ${state.momentary.rlOff ? 'active-green' : ''}" style="left:88.6%" data-light-rl="off" data-momentary="rlOff" type="button"><span>R/L</span><span>Off</span></button>
       </div>
 
       <div class="lights-fuselage-wrap">${buildFuselageSvg({ mode: 'lights' })}</div>
@@ -813,7 +845,7 @@
   function renderWaterPage() {
     return `
       <div class="water-tanks-area">${buildWaterTanksSvg()}</div>
-      <button class="fap-btn water-preselect-btn ${state.water.preSelectActive ? 'active-green' : ''}" id="btn-water-preselect" type="button">
+      <button class="fap-btn water-preselect-btn ${state.momentary.waterPreSelect ? 'active-green' : ''}" id="btn-water-preselect" data-momentary="waterPreSelect" type="button">
         <span>Pre-</span><span>Select</span>
       </button>
       <div class="water-fuselage-wrap">${buildFuselageSvg({ mode: 'water' })}</div>
@@ -839,7 +871,7 @@
       <div class="fap-card seat-cabin-card">
         <div class="fap-card-header">CABIN SETTINGS</div>
         <div class="seat-cabin-row">
-          <button class="fap-btn" id="btn-call-reset" type="button"><span>Call</span><span>Reset</span></button>
+          <button class="fap-btn ${state.momentary.callReset ? 'active-green' : ''}" id="btn-call-reset" data-momentary="callReset" type="button"><span>Call</span><span>Reset</span></button>
           <button class="fap-btn ${state.seat.chimeInhibit ? 'active-green' : ''}" data-seat-toggle="chimeInhibit" type="button"><span>Chime</span><span>Inhibit</span></button>
         </div>
       </div>
@@ -886,9 +918,12 @@
     // Cabin Lighting
     el.lcdContent.querySelectorAll('[data-light-group]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.lights[btn.dataset.lightGroup] = btn.dataset.lightVal;
+        const group = btn.dataset.lightGroup;
+        const val = btn.dataset.lightVal;
+        const turningOff = state.lights[group] === val;
+        state.lights[group] = turningOff ? null : val;
         playTouchBeep();
-        logAction(`调节灯光 ${btn.dataset.lightGroup.toUpperCase()} → ${btn.dataset.lightVal}`);
+        logAction(`调节灯光 ${group.toUpperCase()} → ${turningOff ? 'OFF' : val}`);
         render();
       });
     });
@@ -905,7 +940,13 @@
     el.lcdContent.querySelectorAll('[data-light-rl]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const val = btn.dataset.lightRl;
-        state.lights.rl = state.lights.rl === val ? null : val;
+        if (val === 'on') {
+          clearMomentaryFlash('rlOff');
+          state.lights.rlOn = true;
+        } else {
+          state.lights.rlOn = false;
+          triggerMomentaryFlash('rlOff');
+        }
         playTouchBeep();
         logAction(`阅读灯总控 R/L ${val.toUpperCase()}`);
         render();
@@ -951,16 +992,12 @@
     const preBtn = document.getElementById('btn-water-preselect');
     if (preBtn) {
       preBtn.addEventListener('click', () => {
-        const steps = [100, 75, 50, 25];
-        if (!state.water.preSelectActive) {
-          state.water.preSelectActive = true;
-        } else {
-          const idx = steps.indexOf(state.water.preSelectPct);
-          state.water.preSelectPct = steps[(idx + 1) % steps.length];
-        }
+        const steps = [25, 50, 75, 100, 0];
+        const idx = steps.indexOf(state.water.preSelectPct);
+        state.water.preSelectPct = steps[(idx + 1) % steps.length];
+        triggerMomentaryFlash('waterPreSelect');
         playTouchBeep();
         logAction(`水箱 Pre-Select → ${state.water.preSelectPct}%`);
-        showToast(`清水加注预选设定：${state.water.preSelectPct}%`);
         render();
       });
     }
@@ -978,9 +1015,9 @@
     const callResetBtn = document.getElementById('btn-call-reset');
     if (callResetBtn) {
       callResetBtn.addEventListener('click', () => {
+        triggerMomentaryFlash('callReset');
         playTouchBeep();
         logAction('按下 Call Reset（清除全部旅客呼叫铃）');
-        showToast('已复位所有旅客呼唤铃 (ALL CALLS RESET)');
       });
     }
 
